@@ -78,6 +78,14 @@ function recordPlay(s,relay,trackBroadcast) {
   s.failedPlaybackKeys=[];
   return true;
 }
+const queuePlayable = track => !!(track?.video || track?.localFile || track?.source || track?.src);
+function requireQueueAudio(tracks) {
+  const missing=tracks.filter(track=>!queuePlayable(track));
+  if (!missing.length) return;
+  const names=missing.slice(0,3).map(track=>track.title).join(', ');
+  const tail=missing.length>3 ? '…' : '';
+  throw fail(422,`Fichier audio manquant : ${names}${tail}. Associez un fichier audio aux titres en préécoute dans la file de préparation ou retirez-les.`);
+}
 const libraryList = s => ({id:'library',name:'Bibliothèque',tracks:s.library});
 function banMatches(entry,track) {
   return entry.scope==='artist' ? entry.identity===artistIdentity(track.artist) : entry.identity===trackKey(track);
@@ -157,7 +165,7 @@ async function importPlaylist(s,value,user) {
   for (let offset=0;offset<value.tracks.length;offset+=4) {
     const batch = value.tracks.slice(offset,offset+4).map(async entry=>{
       if (entry.localFile) {
-        const local=known.get('easy-file:'+entry.localFile);
+        const local=[...known.values()].find(track=>track.localFile===entry.localFile);
         if (!local) throw fail(422,'Ce fichier audio n’existe pas dans ce navigateur.');
         return playlistCopy(local,key());
       }
@@ -354,7 +362,7 @@ async function advance(s,sid,tab,firstRadioTrack=null) {
     if (skipped.has(identity)) continue;
     try {
       await upgradeCurrent(s);
-      if (!track.embed && !isBanned(s,track)) {
+      if (queuePlayable(track) && !track.embed && !isBanned(s,track)) {
         resume(s,sid,tab);
         s.holder.until=Date.now()+12000;
         return;
@@ -522,6 +530,24 @@ async function handle(request,loaded,res) {
       return output({track:trackView(personal,existing?.track || track)});
     }
 
+    if (b?.action==='attach-draft-audio') {
+      const fileId=clean(b.fileId,36);
+      if (!draftTab || !/^[a-f0-9-]{36}$/i.test(fileId) || !clean(b.title,100)) throw fail(400,'Fichier audio invalide.');
+      const identity=clean(b.track,250);
+      const original=draftLinks.find(entry=>entry.tab===draftTab && trackKey(entry.track)===identity)?.track
+        || simpleCatalog().get(identity);
+      if (!original || !parseSunoLink(original.url)) throw fail(404,'Titre Suno introuvable dans la file.');
+      const title=original.title?.startsWith('Titre Suno ·') || !original.title ? clean(b.title,100) : original.title;
+      const artist=original.artist==='Suno' ? clean(b.artist,60) || original.artist : original.artist;
+      const track={...playlistCopy(original,key()),title,artist,localFile:fileId,src:'easy-file:'+fileId,
+        duration:Number.isFinite(b.duration) && b.duration>0 ? b.duration : 0};
+      delete track.embed;
+      delete track.playbackUnavailable;
+      delete track.source;
+      session.simpleDraftLinks=[...draftLinks.filter(entry=>!(entry.tab===draftTab && trackKey(entry.track)===identity)),{tab:draftTab,track}];
+      personal.library=uniqueTracks([...personal.library,track]);
+      return output({track:trackView(personal,track)});
+    }
     const simpleTracks=(ids,allowDraft=false)=>{
       if (!Array.isArray(ids) || !ids.length || ids.some(id=>typeof id!=='string')) {
         throw fail(400,'Sélectionnez au moins un titre.');
@@ -529,7 +555,7 @@ async function handle(request,loaded,res) {
       const catalog=simpleCatalog({includeReadOnly:allowDraft});
       const links=allowDraft ? new Map(draftLinks.filter(entry=>entry.tab===draftTab).map(({track})=>[trackKey(track),track])) : new Map();
       return [...new Set(ids)].map(id=>{
-        const track=catalog.get(id) || links.get(id);
+        const track=links.get(id) || catalog.get(id);
         if (!track || track.readOnly) throw fail(403,'Un titre sélectionné n’est plus disponible pour la diffusion.');
         requirePlayable(personal,track);
         return playlistCopy(track,key());
@@ -605,11 +631,12 @@ async function handle(request,loaded,res) {
         name='Stream '+number;
       }
       const queue=simpleTracks(b.tracks,true);
+      requireQueueAudio(queue);
       createdChannel={id:key(),name,playlistIds:[],grants:{},simple:true,
         privateSources:queue.some(track=>track.sharedPlaylistId)};
       const broadcast={...emptyStudio(),channel:name,mode:'auto',radio:false,queue};
       await advance(broadcast,sid,tab);
-      if (!broadcast.current) throw fail(422,'Aucun des titres sélectionnés ne peut être lu.');
+      if (!broadcast.current) throw fail(422,'Aucun titre compatible dans ce set. Vérifiez le format des fichiers et l’accès aux liens audio.');
       if (draftLinks.length) session.simpleDraftLinks=draftLinks.filter(entry=>entry.tab!==draftTab);
       channels.push(createdChannel);
       channelStates[createdChannel.id]=broadcast;
@@ -839,7 +866,7 @@ async function handle(request,loaded,res) {
     if (b.action==='import-local-file') {
       if (!/^[a-f0-9-]{36}$/i.test(b.fileId||'') || !clean(b.title,100)) throw fail(400,'Fichier audio invalide.');
       const track={id:key(),title:clean(b.title,100),artist:clean(b.artist,60)||'Artiste inconnu',genre:'Fichier local',
-        duration:0,art:'purple',localFile:b.fileId,src:'easy-file:'+b.fileId};
+        duration:Number.isFinite(b.duration) && b.duration>0 ? b.duration : 0,art:'purple',localFile:b.fileId,src:'easy-file:'+b.fileId};
       personal.library.push(track);
       if (scope && !simple) s.library.push(playlistCopy(track,key()));
       return output({imported:true});
@@ -855,6 +882,7 @@ async function handle(request,loaded,res) {
       const tracks=simpleTracks(b.tracks,true).filter(track=>trackKey(track)!==trackKey(s.current));
       if (!tracks.length) throw fail(400,'Ajoutez un titre différent du morceau en cours de lecture.');
       for (const track of tracks) requirePlayable(s,track);
+      requireQueueAudio(tracks);
       if (tracks.some(track=>track.sharedPlaylistId)) {
         if (!simple || !scope.own || Object.keys(scope.channel.grants||{}).length) {
           throw fail(403,'Les titres de playlists partagées ne peuvent remplacer la file que dans votre propre stream privé.');

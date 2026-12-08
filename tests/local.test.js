@@ -33,3 +33,33 @@ test('Studio local: import, démarrage, pause, reprise, suivant, playlist et his
   assert.equal((await act('save-simple-playlist',{name:'Set sauvegardé'})).streamPlaylists.length,1);
   assert.equal((await req('channel-history?channel='+active+'&view=tracks')).tracks.length,1);
 });
+
+test('Un lien de page explique le blocage, puis conserve son identité avec un MP3/WAV associé',async()=>{
+  const model=createLocalModel();
+  const act=async(action,body={})=>{
+    const response=await runLocalEngine(new Request('https://studio.example/api/action',{
+      method:'POST',headers:{'x-studio-tab':'link-test','content-type':'application/json'},
+      body:JSON.stringify({action,...body})
+    }),model);
+    return [response.status,await response.json()];
+  };
+  const url='https://suno.com/song/00000000-0000-4000-8000-000000000001';
+  const [prepareCode,{track}]=await act('add-simple-draft-link',{url});
+  assert.equal(prepareCode,200);
+  assert.equal(track.playbackUnavailable,true);
+  const [code,{error}]=await act('start-simple-stream',{tracks:[track.trackKey],confirmed:true});
+  assert.equal(code,422);
+  assert.match(error,/Fichier audio manquant/);
+  assert.equal(model.studio.streamChannels.length,0);
+  const fileId='00000000-0000-4000-8000-000000000002';
+  const [attachedCode,linked]=await act('attach-draft-audio',{track:track.trackKey,fileId,title:'Signal',artist:'Test',duration:8});
+  assert.equal(attachedCode,200);
+  assert.equal(linked.track.trackKey,track.trackKey);
+  assert.equal(linked.track.url,url);
+  const [startCode,started]=await act('start-simple-stream',{tracks:[track.trackKey],confirmed:true});
+  assert.equal(startCode,200);
+  assert.equal(started.current.title,'Signal');
+  assert.equal(started.current.src,'easy-file:'+fileId);
+  assert.equal(started.current.duration,8);
+  assert.equal(started.playing,true);
+});

@@ -264,6 +264,29 @@ let portfolioSort='title', portfolioDirection=1;
 const portfolioSortLabels={title:'Titre',count:'Nombre d’écoutes',last:'Dernière lecture'};
 const banFilters={query:'',scope:'',status:''};
 let simpleDraftTracks=[];
+let audioAttachmentTarget=null;
+const attachmentInput=document.createElement('input');
+attachmentInput.type='file';
+attachmentInput.accept='audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.aiff';
+attachmentInput.hidden=true;
+document.body.append(attachmentInput);
+const previewOnlySuno=track=>/^https:\/\/(?:www\.)?suno\.com\/(?:song|s)\//i.test(track.url||'') && !track.src && !track.localFile && !track.video;
+const missingDraftAudio=()=>simpleDraftTracks.filter(previewOnlySuno);
+attachmentInput.addEventListener('change',async()=>{
+  const file=attachmentInput.files[0];
+  const target=audioAttachmentTarget;
+  attachmentInput.value='';
+  audioAttachmentTarget=null;
+  if (!file || !target) return;
+  try {
+    const input=await storeAudioFile(file);
+    const {track}=await request('action',{action:'attach-draft-audio',track:trackKey(target),...input});
+    simpleDraftTracks=simpleDraftTracks.map(item=>trackKey(item)===trackKey(target)?track:item);
+    render(true);
+    notice(labText('Fichier audio associé au titre.','Audio file linked to the track.'));
+  } catch (e) { notice(e.message); }
+});
+
 let preparingSimple=false;
 const canStartSimple=()=>state.ownContext!==false && ['admin','streamer'].includes(state.user.role);
 const simpleDraftVisible=()=>view==='simple' && (preparingSimple || !state.simpleStream);
@@ -297,9 +320,12 @@ function simpleStreamPage() {
     </div>`;
   }
   const cards=frameUsesCards('simpleDraftQueue');
+  const missing=missingDraftAudio().length;
+  const attachLabel=labText('Associer un fichier audio','Attach an audio file');
   const rows=simpleDraftTracks.map((track,index)=>{
     const data=`data-id="${index}"`;
     const actions=`
+      ${previewOnlySuno(track)?button('file-audio',attachLabel+' · '+track.title,'attach-draft-audio','mini',data):''}
       ${button('chevron-up',tr('Monter'),'simple-draft-up','mini',index?data:data+' disabled')}
       ${button('chevron-down',tr('Descendre'),'simple-draft-down','mini',index<simpleDraftTracks.length-1?data:data+' disabled')}
       ${button('x',tr('Retirer de la file'),'simple-draft-remove','mini',data)}
@@ -314,7 +340,10 @@ function simpleStreamPage() {
       ${state.simpleStream?button('arrow-left',tr('Revenir au stream en cours'),'return-simple-stream','ghost'):''}
       <span class="tag">${tr('Validation automatique')}</span>
     </div>
-    <div class="simple-draft-status panel">${icon('audio-lines')} <strong>${tr('Aucun titre en cours')}</strong></div>
+    ${missing?`<p class="panel inner-panel" role="status">${labText(
+      'Un lien de partage Suno seul ne peut pas s’enchaîner dans le stream. Utilise l’icône fichier audio à côté du titre pour associer un MP3/WAV, ou retire le titre.',
+      'A Suno share URL cannot play in the stream by itself. Use the audio-file icon beside the track to attach an MP3/WAV, or remove the track.')}</p>`:
+      `<div class="simple-draft-status panel">${icon('audio-lines')} <strong>${tr('Aucun titre en cours')}</strong></div>`}
     ${panel(tr('File de préparation'),'list-music',rows?(cards?studioCardGrid('simple-draft-cards','File de préparation',rows,'Aucun titre en attente.'):
       `<ol class="simple-draft-queue">${rows}</ol>`):
       `<p class="empty">${tr('Ajoutez des titres depuis votre bibliothèque pour démarrer.')}</p>`,
@@ -443,6 +472,12 @@ async function openStreamTrackPicker() {
 
 function launchSimpleStream() {
   if (!simpleDraftVisible() || !simpleDraftTracks.length) return;
+  if (missingDraftAudio().length) {
+    notice(labText('Associe un fichier audio à chaque titre Suno en préécoute, ou retire ces titres de la file.',
+      'Attach an audio file to each preview-only Suno track, or remove those tracks from the queue.'));
+    app.querySelector('[data-action="attach-draft-audio"]')?.focus();
+    return;
+  }
   const tracks=simpleDraftTracks.map(trackKey);
   modal(tr('Lancer le stream'),`
     <label>${tr('Nom du canal (facultatif)')}<input name="name" maxlength="80"></label>
@@ -460,6 +495,12 @@ function launchSimpleStream() {
 
 function replaceLiveQueueDialog() {
   if (!simpleDraftVisible() || !canReplaceLiveQueue() || !simpleDraftTracks.length) return;
+  if (missingDraftAudio().length) {
+    notice(labText('Associe un fichier audio à chaque titre Suno en préécoute, ou retire ces titres de la file.',
+      'Attach an audio file to each preview-only Suno track, or remove those tracks from the queue.'));
+    app.querySelector('[data-action="attach-draft-audio"]')?.focus();
+    return;
+  }
   const channelId=state.activeStreamChannel;
   const channel=state.channel;
   const tracks=simpleDraftTracks.map(trackKey);
@@ -4022,6 +4063,13 @@ document.addEventListener('click',async event=>{
   if (dialog.open && (target.closest('.mobile-queue-track-grid')||
       target.closest('.mobile-queue-options-grid')&&['save-playlist-dialog','expand-queue'].includes(action))) dialog.close();
   switch(action) {
+    case 'attach-draft-audio': {
+      const track=simpleDraftTracks[Number(id)];
+      if (!track || !previewOnlySuno(track)) return;
+      audioAttachmentTarget=track;
+      attachmentInput.click();
+      return;
+    }
     case 'easy-import': return document.querySelector('#easy-files').click();
     case 'simple-library': return openStreamTrackPicker();
     case 'start-simple-stream': return launchSimpleStream();
@@ -4804,7 +4852,7 @@ document.querySelector('#easy-files').addEventListener('change',async event=>{
   const files=[...event.target.files];
   event.target.value='';
   if (!files.length) return;
-  let added=0, failed=0;
+  let added=0, failed=0, firstError;
   actionCount++;
   try {
     for (const file of files) {
@@ -4812,9 +4860,10 @@ document.querySelector('#easy-files').addEventListener('change',async event=>{
         const input=await storeAudioFile(file);
         await request('action',{action:'import-local-file',...input});
         added++;
-      } catch (e) { failed++; }
+      } catch (e) { failed++; firstError ||= e.message; }
     }
     await applyLocalImport();
+    if (!added && firstError) return notice(firstError);
     notice(labText(`${added} titre(s) ajouté(s) au catalogue local${failed?` · ${failed} import(s) impossible(s)`:''}.`,
       `${added} track(s) added to the local catalog${failed?` · ${failed} failed`:''}.`));
   } catch (e) { notice(e.message); }

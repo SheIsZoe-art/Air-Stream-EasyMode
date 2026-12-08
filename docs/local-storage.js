@@ -32,11 +32,29 @@ export async function storeAudioFile(file) {
     (!file.type.startsWith('audio/') && !/\.(?:mp3|wav|ogg|opus|m4a|aac|flac|aiff|webm)$/i.test(file.name))) {
     throw new Error('Format audio non reconnu.');
   }
+  const url=URL.createObjectURL(file);
+  const duration=await new Promise((resolve,reject)=>{
+    const media=document.createElement('audio');
+    const finish=(error,value)=>{
+      clearTimeout(timer);
+      media.onloadedmetadata=media.onerror=null;
+      media.removeAttribute('src');
+      media.load();
+      URL.revokeObjectURL(url);
+      if (error) reject(new Error(error));
+      else resolve(value);
+    };
+    const timer=setTimeout(()=>finish('Ce fichier audio ne peut pas être ouvert.'),8000);
+    media.preload='metadata';
+    media.onerror=()=>finish('Ce fichier audio ne peut pas être lu par ce navigateur.');
+    media.onloadedmetadata=()=>finish(null,Number.isFinite(media.duration)?media.duration:0);
+    media.src=url;
+  });
   const fileId=crypto.randomUUID();
   await dbOp('audio',fileId,file);
   let name=file.name.replace(/\.[^.]+$/,'');
   const split=name.indexOf(' - ');
-  return {fileId,title:(split>0?name.slice(split+3):name).trim().slice(0,100) || 'Titre audio',
+  return {fileId,duration,title:(split>0?name.slice(split+3):name).trim().slice(0,100) || 'Titre audio',
     artist:split>0?name.slice(0,split).trim().slice(0,60):undefined};
 }
 async function prepareMedia(value) {

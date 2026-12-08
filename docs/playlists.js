@@ -4,14 +4,14 @@ import {tracks as demoTracks} from './seed.js';
 
 export function trackKey(track) {
   const song = track.url?.match(/^https?:\/\/(?:www\.)?suno\.com\/song\/([a-f\d-]{36})(?:[/?#]|$)/i);
-  return track.localFile ? 'easy-file:'+track.localFile : song ? 'https://suno.com/song/'+song[1].toLowerCase() : parseVideoLink(track.url)?.url || track.url || track.src;
+  return song ? 'https://suno.com/song/'+song[1].toLowerCase() : parseVideoLink(track.url)?.url || track.url || (track.localFile ? 'easy-file:'+track.localFile : track.src);
 }
 export function uniqueTracks(tracks) {
   const unique = new Map();
   for (const track of tracks) {
     const id = trackKey(track);
     const previous = unique.get(id);
-    if (!previous || (!previous.uploadId && (track.uploadId || (!previous.source && track.source)))) {
+    if (!previous || (!previous.localFile && !previous.uploadId && (track.localFile || track.uploadId || (!previous.source && track.source)))) {
       unique.set(id,track);
     }
   }
