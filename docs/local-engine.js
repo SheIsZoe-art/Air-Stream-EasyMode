@@ -4,7 +4,7 @@ import {artistIdentity,banReasons} from './ban-reasons.js';
 import {avatarColor} from './profile-avatar.js';
 import {initial} from './seed.js';
 import {copyTrack,demoTrack,exportPlaylist,playlistCopy,trackKey,uniqueTracks,validatePlaylist,resonanceForgeFormat} from './playlists.js';
-import {findSunoArtwork,parseSunoLink,resolveSuno,sunoArtworkCandidates} from './suno.js';
+import {findSunoArtwork,parseSunoLink,resolveSuno,sunoArtworkCandidates,sunoEmbedUrl} from './suno.js';
 import {parseVideoLink,resolveVideo} from './video.js';
 
 const hex=bytes=>Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('');
@@ -78,7 +78,7 @@ function recordPlay(s,relay,trackBroadcast) {
   s.failedPlaybackKeys=[];
   return true;
 }
-const queuePlayable = track => !!(track?.video || track?.localFile || track?.source || track?.src);
+const queuePlayable = track => !!(track?.video || track?.localFile || track?.source || track?.src || sunoEmbedUrl(track));
 function requireQueueAudio(tracks) {
   const missing=tracks.filter(track=>!queuePlayable(track));
   if (!missing.length) return;
@@ -195,7 +195,9 @@ const trackView = (s,track) => {
     const thumbnail=track.video.provider==='YouTube' ? artwork : artwork && publicTrack.artwork;
     return {...publicTrack,artwork:thumbnail};
   }
-  // Canonical song links can load the public cover directly, including older imports.
+  const embed=sunoEmbedUrl(track);
+  if (embed) { publicTrack.embed=embed; delete publicTrack.playbackUnavailable; }
+  // Use only supplied artwork.
   const artworkUrl=sunoArtworkCandidates(track.url,artwork)[0];
   if (artworkUrl) {
     publicTrack.artworkFallback=publicTrack.artwork;
@@ -362,6 +364,7 @@ async function advance(s,sid,tab,firstRadioTrack=null) {
     if (skipped.has(identity)) continue;
     try {
       await upgradeCurrent(s);
+      if (sunoEmbedUrl(track) && !isBanned(s,track)) return;
       if (queuePlayable(track) && !track.embed && !isBanned(s,track)) {
         resume(s,sid,tab);
         s.holder.until=Date.now()+12000;
@@ -1071,10 +1074,10 @@ async function handle(request,loaded,res) {
           setCurrent(s,s.queue.shift());
           await upgradeCurrent(s);
           requirePlayable(s,s.current);
-          if (s.current.embed || (!s.current.video && !s.current.source && !s.current.uploadId && !s.current.src)) {
+          if (!queuePlayable(s.current)) {
             throw fail(422,'Suno ne fournit pas de flux lisible pour ce titre.');
           }
-          resume(s,sid,tab);
+          if (!sunoEmbedUrl(s.current)) resume(s,sid,tab);
           submitted[0]='played';
         }
       }
@@ -1113,10 +1116,10 @@ async function handle(request,loaded,res) {
       setCurrent(s,s.queue.shift());
       await upgradeCurrent(s);
       requirePlayable(s,s.current);
-      if (!s.current.video && !s.current.source && !s.current.uploadId) {
+      if (!queuePlayable(s.current)) {
         throw fail(422,'Suno ne fournit pas de flux lisible pour ce titre.');
       }
-      resume(s,sid,tab);
+      if (!sunoEmbedUrl(s.current)) resume(s,sid,tab);
       return output({...view(),submission:'played'});
     } else if (b.action==='validation-mode') {
       requireRole(user,'admin');
@@ -1316,7 +1319,7 @@ async function handle(request,loaded,res) {
           if (!s.current) throw fail(409,'Le titre programmé a changé.');
           requirePlayable(s,s.current);
           s.playbackId ||= key();
-          if (s.current.embed) break;
+          if (sunoEmbedUrl(s.current)) break;
           resume(s,sid,tab);
           break;
         case 'release':

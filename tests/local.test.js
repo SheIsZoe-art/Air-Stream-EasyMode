@@ -34,7 +34,7 @@ test('Studio local: import, démarrage, pause, reprise, suivant, playlist et his
   assert.equal((await req('channel-history?channel='+active+'&view=tracks')).tracks.length,1);
 });
 
-test('Un lien de page explique le blocage, puis conserve son identité avec un MP3/WAV associé',async()=>{
+test('Un titre Suno est programmé via le lecteur intégré, et peut aussi conserver un MP3/WAV associé',async()=>{
   const model=createLocalModel();
   const act=async(action,body={})=>{
     const response=await runLocalEngine(new Request('https://studio.example/api/action',{
@@ -46,11 +46,12 @@ test('Un lien de page explique le blocage, puis conserve son identité avec un M
   const url='https://suno.com/song/00000000-0000-4000-8000-000000000001';
   const [prepareCode,{track}]=await act('add-simple-draft-link',{url});
   assert.equal(prepareCode,200);
-  assert.equal(track.playbackUnavailable,true);
-  const [code,{error}]=await act('start-simple-stream',{tracks:[track.trackKey],confirmed:true});
-  assert.equal(code,422);
-  assert.match(error,/Fichier audio manquant/);
-  assert.equal(model.studio.streamChannels.length,0);
+  assert.equal(track.embed,'https://suno.com/embed/00000000-0000-4000-8000-000000000001');
+  const [code,{current,playing}]=await act('start-simple-stream',{tracks:[track.trackKey],name:'Suno intégré',confirmed:true});
+  assert.equal(code,200);
+  assert.equal(current.url,url);
+  assert.equal(current.embed,track.embed);
+  assert.equal(playing,false);
   const fileId='00000000-0000-4000-8000-000000000002';
   const [attachedCode,linked]=await act('attach-draft-audio',{track:track.trackKey,fileId,title:'Signal',artist:'Test',duration:8});
   assert.equal(attachedCode,200);

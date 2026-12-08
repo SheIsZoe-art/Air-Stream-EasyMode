@@ -1,3 +1,4 @@
+import {sunoEmbedUrl} from './suno.js';
 import {easyRequest,storeAudioFile} from './local-storage.js';
 import {helpPage} from './help.js';
 import {studioBrandMarkup} from './studio-brand.js';
@@ -271,7 +272,7 @@ attachmentInput.accept='audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.aiff';
 attachmentInput.hidden=true;
 document.body.append(attachmentInput);
 const previewOnlySuno=track=>/^https:\/\/(?:www\.)?suno\.com\/(?:song|s)\//i.test(track.url||'') && !track.src && !track.localFile && !track.video;
-const missingDraftAudio=()=>simpleDraftTracks.filter(previewOnlySuno);
+const missingDraftAudio=()=>simpleDraftTracks.filter(track=>previewOnlySuno(track) && !sunoEmbedUrl(track));
 attachmentInput.addEventListener('change',async()=>{
   const file=attachmentInput.files[0];
   const target=audioAttachmentTarget;
@@ -341,8 +342,8 @@ function simpleStreamPage() {
       <span class="tag">${tr('Validation automatique')}</span>
     </div>
     ${missing?`<p class="panel inner-panel" role="status">${labText(
-      'Un lien de partage Suno seul ne peut pas s’enchaîner dans le stream. Utilise l’icône fichier audio à côté du titre pour associer un MP3/WAV, ou retire le titre.',
-      'A Suno share URL cannot play in the stream by itself. Use the audio-file icon beside the track to attach an MP3/WAV, or remove the track.')}</p>`:
+      'Un lien Suno raccourci n’a pas été résolu. Ouvre-le et colle l’adresse suno.com/song/… ou associe un fichier audio.',
+      'A short Suno link could not be resolved. Open it and paste the suno.com/song/… address, or attach an audio file.')}</p>`:
       `<div class="simple-draft-status panel">${icon('audio-lines')} <strong>${tr('Aucun titre en cours')}</strong></div>`}
     ${panel(tr('File de préparation'),'list-music',rows?(cards?studioCardGrid('simple-draft-cards','File de préparation',rows,'Aucun titre en attente.'):
       `<ol class="simple-draft-queue">${rows}</ol>`):
@@ -473,8 +474,8 @@ async function openStreamTrackPicker() {
 function launchSimpleStream() {
   if (!simpleDraftVisible() || !simpleDraftTracks.length) return;
   if (missingDraftAudio().length) {
-    notice(labText('Associe un fichier audio à chaque titre Suno en préécoute, ou retire ces titres de la file.',
-      'Attach an audio file to each preview-only Suno track, or remove those tracks from the queue.'));
+    notice(labText('Certains liens Suno raccourcis ne sont pas résolus. Colle le lien complet du morceau ou associe un fichier.',
+      'Some short Suno links were not resolved. Paste the full song URL or attach an audio file.'));
     app.querySelector('[data-action="attach-draft-audio"]')?.focus();
     return;
   }
@@ -496,8 +497,8 @@ function launchSimpleStream() {
 function replaceLiveQueueDialog() {
   if (!simpleDraftVisible() || !canReplaceLiveQueue() || !simpleDraftTracks.length) return;
   if (missingDraftAudio().length) {
-    notice(labText('Associe un fichier audio à chaque titre Suno en préécoute, ou retire ces titres de la file.',
-      'Attach an audio file to each preview-only Suno track, or remove those tracks from the queue.'));
+    notice(labText('Certains liens Suno raccourcis ne sont pas résolus. Colle le lien complet du morceau ou associe un fichier.',
+      'Some short Suno links were not resolved. Paste the full song URL or attach an audio file.'));
     app.querySelector('[data-action="attach-draft-audio"]')?.focus();
     return;
   }
@@ -635,6 +636,8 @@ function artworkImage(track,attributes) {
 }
 const cover=t=>`<span class="cover ${esc(t?.art||'purple')}" aria-hidden="true">${artworkImage(t,'loading="lazy"')}</span>`;
 function playButton(track, cls, disabled='') {
+  if (sunoEmbedUrl(track)) return button('play',labText('Ouvrir le lecteur Suno','Open Suno player'),'play-suno',cls,disabled);
+
   return button(state.playing?'pause':'play',state.playing?tr('Mettre en pause'):tr('Lancer la lecture'),state.playing?'pause':'play',cls,disabled);
 }
 const relativeTime = localized(Intl.RelativeTimeFormat,{numeric:'auto'});
@@ -1062,7 +1065,7 @@ function hero(forceFull=false) {
     <div class="hero-title-line"><h2 title="${esc(t?.title)}">${esc(t?.title||tr('Aucun titre'))}</h2>${compact?playbackControls(t,'hero'):''}</div><p>${trackPlatformBadge(t)}${esc(t?.artist||tr('Ajoutez un morceau pour lancer la lecture.'))}</p>
     ${t?`<span class="tag hero-genre">${esc(t.genre)}</span>
     ${isYouTube(t)&&operator()?`<div class="actions">${button('external-link',tr('Afficher la vidéo'),'show-youtube','ghost')}</div>`:''}
-    ${t.video?'':`<div class="hero-progress">
+    ${t.video || sunoEmbedUrl(t)?'':`<div class="hero-progress">
       ${seekControl('hero-duration',tr('Position dans le morceau en cours'),t)}
       <div><time id="hero-elapsed">0:00</time><time>${fmt(t.duration)}</time></div>
     </div>`}`:''}
@@ -3017,6 +3020,37 @@ function previewActions({track,pendingId,ban}) {
     ${moderator()?(ban?action('unlock',ban.scope==='artist'?'Lever le bannissement de l’artiste':'Lever le bannissement','unban-track',ban.id):
       action('ban','Bannir ce titre','ban-track',track.id,playingHere)) : ''}`;
 }
+const sunoDialog=document.createElement('dialog');
+sunoDialog.id='easy-suno-player';
+sunoDialog.setAttribute('aria-labelledby','easy-suno-heading');
+document.body.append(sunoDialog);
+function hideSunoPlayer() {
+  if (sunoDialog.open) sunoDialog.close();
+  sunoDialog.replaceChildren();
+  delete sunoDialog.dataset.playback;
+}
+sunoDialog.addEventListener('close',()=>{
+  if (!sunoDialog.open) hideSunoPlayer();
+});
+function showSunoPlayer() {
+  const track=state?.current;
+  const src=sunoEmbedUrl(track);
+  if (!src || sunoDialog.open && sunoDialog.dataset.playback===state.playbackId) return;
+  if (sunoDialog.open) hideSunoPlayer();
+  closePreview();
+  audio.pause();
+  sunoDialog.dataset.playback=state.playbackId;
+  const name=labText('Lecteur Suno intégré','Embedded Suno player');
+  sunoDialog.innerHTML=`<header class="preview-header"><h2 id="easy-suno-heading">${name}</h2>${button('x',tr('Fermer'),'close-suno-player','icon','autofocus')}</header>
+    <p><strong>${esc(track.title)}</strong></p>
+    <iframe src="${esc(src)}" title="${name}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen style="width:100%;height:250px;border:0;border-radius:.75rem"></iframe>
+    <p class="muted">${labText('Appuie sur Lecture dans le lecteur Suno, puis sur Titre suivant quand le morceau se termine.',
+      'Press Play in the Suno player, then Next track when the song ends.')}</p>
+    <div class="modal-actions"><a class="ghost" href="${esc(track.url)}" target="_blank" rel="noopener noreferrer">${labText('Ouvrir sur Suno','Open on Suno')}</a>
+      ${button('skip-forward',tr('Titre suivant'),'next','btn')}</div>`;
+  sunoDialog.showModal();
+  icons();
+}
 function previewMedia(track) {
   const {video}=track;
   let embed;
@@ -3024,7 +3058,7 @@ function previewMedia(track) {
   if (video?.provider==='Vimeo' && /^\d{1,15}$/.test(video.id)) {
     embed='https://player.vimeo.com/video/'+video.id+(/^[a-f\d]{10}$/i.test(video.hash||'')?'?h='+video.hash:'');
   }
-  if (/^https:\/\/suno\.com\/embed\/[a-f\d-]{36}$/i.test(track.embed||'') && !track.src) embed=track.embed;
+  embed ||= sunoEmbedUrl(track);
   if (embed) return `<iframe src="${esc(embed)}" title="${tr('Lecteur de préécoute')}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>`;
   return track.src?`<audio controls preload="metadata" src="${esc(track.src)}" aria-label="${tr('Lecteur de préécoute')}"></audio>`:'';
 }
@@ -3423,6 +3457,8 @@ function update(next) {
       if (modalDialog.open) modalDialog.close();
     }
   }
+  const showNextSuno=state?.playbackId!==next.playbackId && !changedChannel && !!(state?.playing || sunoDialog.open);
+  if (sunoDialog.open && sunoDialog.dataset.playback!==next.playbackId) hideSunoPlayer();
   const portfolioHistoryChanged=state?.recordedId!==next.recordedId;
   if (state?.current?.id!==next.current?.id || state?.playbackId!==next.playbackId) seeking=false;
   if (state?.activeStreamChannel!==next.activeStreamChannel || state?.studioId!==next.studioId || state?.user?.id!==next.user.id) {
@@ -3451,6 +3487,7 @@ function update(next) {
   syncAudio();
   syncLocalMonitor();
   syncVideo(state);
+  if (showNextSuno && sunoEmbedUrl(next.current)) requestAnimationFrame(showSunoPlayer);
   if (portfolioHistoryChanged) portfolioFeedback(dialog.querySelector('.portfolio-feedback')?.textContent || '');
 }
 const expectedPosition = () => state.current ? Math.min(state.current.duration || Infinity,state.position+(state.playing?(performance.now()-stamp)/1000:0)) : 0;
@@ -3637,9 +3674,9 @@ async function run(action,args={},onError=notice) {
     }
     if (result.user && channel===streamChannelId) {
       update(result);
-      if (['play','play-now','next'].includes(action) && result.current?.playbackUnavailable && !result.current.src) {
-        notice(tr('Suno ne fournit pas de flux lisible pour ce titre.'));
-      }
+      if (sunoEmbedUrl(result.current) && (['play','play-now','next','previous','start-simple-stream'].includes(action) ||
+          ['submit','add-track-selection'].includes(action) && args.destination==='play')) requestAnimationFrame(showSunoPlayer);
+
     }
     return result;
   } catch(e) {
@@ -4063,6 +4100,8 @@ document.addEventListener('click',async event=>{
   if (dialog.open && (target.closest('.mobile-queue-track-grid')||
       target.closest('.mobile-queue-options-grid')&&['save-playlist-dialog','expand-queue'].includes(action))) dialog.close();
   switch(action) {
+    case 'play-suno': return showSunoPlayer();
+    case 'close-suno-player': return hideSunoPlayer();
     case 'attach-draft-audio': {
       const track=simpleDraftTracks[Number(id)];
       if (!track || !previewOnlySuno(track)) return;

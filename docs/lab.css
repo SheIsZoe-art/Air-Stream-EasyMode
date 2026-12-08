@@ -523,3 +523,10 @@
   .channel-directory-row-actions .channel-join{width:32px;min-height:36px;padding:0}
   .channel-join span{display:none}
 }
+
+#easy-suno-player {
+  inline-size: min(42rem, calc(100vw - 1.5rem));
+  max-block-size: calc(100dvh - 2rem);
+  overflow: auto;
+}
+#easy-suno-player .modal-actions { flex-wrap: wrap; }

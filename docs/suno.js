@@ -1,15 +1,24 @@
 const canonical = /^\/song\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})\/?$/i;
+const embedded=/^\/embed\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})\/?$/i;
 const shorten = /^\/s\/[\w-]{1,100}\/?$/;
 const audioPath = /\.(?:mp3|wav|ogg|opus|m4a|aac|flac|aiff|webm)$/i;
 export function parseSunoLink(value) {
   try {
     const url=new URL(value);
     if(url.protocol==='https:' && ['suno.com','www.suno.com'].includes(url.host) &&
-       !url.username && !url.password && (canonical.test(url.pathname)||shorten.test(url.pathname))) {
-      return new URL(url.pathname,'https://suno.com').href;
+       !url.username && !url.password) {
+      const match=url.pathname.match(embedded);
+      if (match) return new URL('/song/'+match[1].toLowerCase(),'https://suno.com').href;
+      if (canonical.test(url.pathname)||shorten.test(url.pathname)) return new URL(url.pathname,'https://suno.com').href;
     }
   } catch {}
   return null;
+}
+export function sunoEmbedUrl(track) {
+  if (!track || track.localFile || track.src || track.source || track.video) return null;
+  const url=parseSunoLink(track.url);
+  const match=url && new URL(url).pathname.match(canonical);
+  return match ? 'https://suno.com/embed/'+match[1].toLowerCase() : null;
 }
 export function audioLink(value) {
   try {
@@ -40,5 +49,5 @@ export async function resolveSuno(value) {
   }
   const id=new URL(url).pathname.match(canonical)?.[1];
   if (!id) throw Object.assign(new Error('Ouvrez ce lien de partage dans Suno et collez l’adresse suno.com/song/… affichée, ou importez le fichier audio.'),{status:422});
-  return {url,title:'Titre Suno · '+id.slice(0,8),artist:'Suno',genre:'Suno',embed:'https://suno.com/embed/'+id,playbackUnavailable:true};
+  return {url,title:'Titre Suno · '+id.slice(0,8),artist:'Suno',genre:'Suno',embed:'https://suno.com/embed/'+id};
 }
