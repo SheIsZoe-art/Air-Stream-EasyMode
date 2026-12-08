@@ -1,0 +1,3 @@
+export function helpPage() {
+  return '<section class="panel"><div class="inner-panel"><h2>Air Stream-EasyMode</h2><p>Importez des fichiers audio ou ajoutez des liens compatibles. Préparez une file dans Nouveau stream, pilotez la lecture depuis la régie et enregistrez vos playlists.</p><p>Le catalogue, les sessions de lecture et les fichiers importés restent dans ce navigateur. Ils ne sont pas synchronisés.</p><p>Les liens externes dépendent du fournisseur. Pour un morceau Suno qui n’est pas lisible via son lien, importez le fichier audio que vous avez le droit d’utiliser.</p></div></section>';
+}

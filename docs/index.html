@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr" data-theme="zoe">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101014">
+  <title>Air Stream-EasyMode</title>
+  <link rel="icon" type="image/svg+xml" href="./media/studio-music.svg">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./lab.css">
+  <script defer src="./icons.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <div id="app"><p role="status">Ouverture du studio local…</p></div>
+  <input id="easy-files" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.aiff" multiple hidden>
+  <dialog id="lab-command" aria-labelledby="lab-command-title"></dialog>
+  <audio id="audio" preload="auto"></audio>
+  <audio id="monitor-audio" preload="auto"></audio>
+  <div id="monitor-video-panel" hidden>
+    <button type="button" class="ghost" data-action="toggle-local-monitor"></button>
+    <div id="monitor-video" hidden></div>
+  </div>
+  <dialog closedby="any" id="dialog"></dialog>
+  <dialog id="admin-mfa-dialog" aria-labelledby="admin-mfa-dialog-form-title"></dialog>
+  <dialog closedby="any" id="portfolio-ban-dialog"></dialog>
+  <dialog closedby="any" id="queue-dialog" aria-labelledby="queue-dialog-title"></dialog>
+  <dialog closedby="any" id="proposals-dialog" aria-labelledby="proposals-dialog-title"></dialog>
+  <dialog closedby="any" id="preview-dialog" aria-labelledby="preview-title"></dialog>
+  <dialog closedby="any" id="video-dialog" aria-labelledby="video-title"></dialog>
+  <dialog closedby="any" id="copy-track-dialog"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <aside id="relay-notice" hidden>
+    <p id="relay-notice-message" role="status" aria-live="polite" aria-atomic="true"></p>
+    <button type="button" class="icon" aria-label="Fermer la notification"><span aria-hidden="true">×</span></button>
+  </aside>
+</body>
+</html>
